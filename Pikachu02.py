@@ -12,7 +12,7 @@ API_HASH = "__"
 BOT_TOKEN = "__"
 
 # --- INIT ---
-app = Client("group_bot", api_id,=34546794, api_hash=3fda4803e6a70ffbb2d80a9d0af53e60, bot_token=7468327119:AAFzswUn3TAcDhI_OE62YP9AeEAl5JLm05w)
+app = Client("group_bot", api_id,="34546794", api_hash="3fda4803e6a70ffbb2d80a9d0af53e60", bot_token="7468327119:AAFzswUn3TAcDhI_OE62YP9AeEAl5JLm05w")
 
 # --- DATA STORAGE ---
 warnings = {}
