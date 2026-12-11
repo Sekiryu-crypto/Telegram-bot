@@ -9,7 +9,7 @@ from googletrans import Translator
 # --- CONFIG ---
 API_ID = 22397733
 API_HASH = "__"
-BOT_TOKEN = "__"
+BOT_TOKEN = "7468327119:AAFzswUn3TAcDhI_OE62YP9AeEAl5JLm05w"
 
 # --- INIT ---
 app = Client("group_bot", api_id=API_ID, api_hash=API_HASH, bot_token=BOT_TOKEN)
