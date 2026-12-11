@@ -7,9 +7,9 @@ from datetime import datetime, timedelta
 from googletrans import Translator
 
 # --- CONFIG ---
-API_ID = 22397733
-API_HASH = "__"
-BOT_TOKEN = "__"
+API_ID = 34546794
+API_HASH = "3fda4803e6a70ffbb2d80a9d0af53e60"
+BOT_TOKEN = "7468327119:AAFzswUn3TAcDhI_OE62YP9AeEAl5JLm05w"
 
 # --- INIT ---
 app = Client(
