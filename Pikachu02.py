@@ -4,7 +4,7 @@ import asyncio
 import time
 import re
 from datetime import datetime, timedelta
-from googletrans import Translator
+from deep_translator import GoogleTranslator
 
 # --- CONFIG ---
 API_ID = 34546794
