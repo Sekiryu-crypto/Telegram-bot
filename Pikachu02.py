@@ -1,15 +1,37 @@
-from pyrogram import Client, filters, enums
-from pyrogram.types import Message, ChatPermissions, ChatPrivileges
+import os
+import sys
+import subprocess
+import importlib.util
 import asyncio
+
+# --- AUTO-INSTALL MISSING PACKAGES (works even if the host ignores requirements.txt) ---
+for _mod, _pkg in (
+    ("pyrogram", "Pyrogram"),
+    ("tgcrypto", "TgCrypto"),
+    ("deep_translator", "deep-translator"),
+):
+    if importlib.util.find_spec(_mod) is None:
+        subprocess.run([sys.executable, "-m", "pip", "install", "-q", _pkg], check=False)
+
+# Make sure an event loop exists before Pyrogram is imported (Python 3.12+)
+try:
+    asyncio.get_event_loop()
+except RuntimeError:
+    asyncio.set_event_loop(asyncio.new_event_loop())
+
 import time
 import re
+import random
 from datetime import datetime, timedelta
+
+from pyrogram import Client, filters, enums
+from pyrogram.types import Message, ChatPermissions, ChatPrivileges
 from deep_translator import GoogleTranslator
 
-# --- CONFIG ---
-API_ID = 34546794
-API_HASH = "3fda4803e6a70ffbb2d80a9d0af53e60"
-BOT_TOKEN = "7468327119:AAFzswUn3TAcDhI_OE62YP9AeEAl5JLm05w"
+# --- CONFIG (set these as environment variables on your host, never in code) ---
+API_ID = int(os.environ["34546794"])
+API_HASH = os.environ["3fda4803e6a70ffbb2d80a9d0af53e60"]
+BOT_TOKEN = os.environ["7468327119:AAFzswUn3TAcDhI_0E62YP9AeEA15JLm05w"]
 
 # --- INIT ---
 app = Client(
@@ -36,9 +58,9 @@ async def is_admin(client, chat_id: int, user_id: int) -> bool:
         return ADMINS_CACHE[(chat_id, user_id)]
     try:
         member = await client.get_chat_member(chat_id, user_id)
-        is_admin = member.status in (enums.ChatMemberStatus.ADMINISTRATOR, enums.ChatMemberStatus.OWNER)
-        ADMINS_CACHE[(chat_id, user_id)] = is_admin
-        return is_admin
+        result = member.status in (enums.ChatMemberStatus.ADMINISTRATOR, enums.ChatMemberStatus.OWNER)
+        ADMINS_CACHE[(chat_id, user_id)] = result
+        return result
     except Exception:
         return False
 
@@ -84,7 +106,7 @@ def user_mention(user):
 
 async def check_admin_and_reply(client, message: Message):
     """Check if user is admin and reply if not."""
-    if not await is_admin(client, message.chat.id, message.from_user.id):
+    if not message.from_user or not await is_admin(client, message.chat.id, message.from_user.id):
         await message.reply("⛔️ You need admin permissions!")
         return False
     return True
@@ -131,6 +153,7 @@ async def help_command(client, message: Message):
 /getnote [name] - Get note
 /id - Get user/chat ID
 /info [user] - Get user info
+/translate [lang] [text] - Translate text
 
 🎉 **Fun:**
 /slap [reply] - Slap a user
@@ -315,24 +338,12 @@ async def purge_messages(client, message: Message):
         await message.reply("⚠️ Reply to the first message to purge from.")
         return
     try:
+        # Bots can't read chat history, so delete the ID range directly.
         start_id = message.reply_to_message.id
         end_id = message.id
-        messages_to_delete = []
-        async for msg in client.get_chat_history(
-            chat_id=message.chat.id,
-            offset_id=end_id + 1,
-            limit=100,
-            reverse=True,
-        ):
-            if msg.id < start_id:
-                break
-            if start_id <= msg.id <= end_id:
-                messages_to_delete.append(msg.id)
-        if not messages_to_delete:
-            await message.reply("❌ No messages found to delete.")
-            return
+        messages_to_delete = list(range(start_id, end_id + 1))
         await purge_messages_in_chunks(client, message.chat.id, messages_to_delete)
-        notify = await message.reply(f"🧹 Deleted {len(messages_to_delete)} messages.")
+        notify = await client.send_message(message.chat.id, "🧹 Purge complete.")
         await delete_message_with_delay(notify, 5)
     except Exception as e:
         await message.reply(f"❌ Purge failed: {str(e)}")
@@ -387,7 +398,7 @@ async def set_photo(client, message: Message):
         return
     try:
         photo = await client.download_media(message.reply_to_message.photo.file_id)
-        await client.set_chat_photo(message.chat.id, photo)
+        await client.set_chat_photo(message.chat.id, photo=photo)
         await message.reply("✅ Group photo updated!")
     except Exception as e:
         await message.reply(f"❌ Failed to set photo: {str(e)}")
@@ -432,6 +443,7 @@ async def promote_user(client, message: Message):
                 can_manage_topics=True
             )
         )
+        ADMINS_CACHE.pop((message.chat.id, target.id), None)
         await message.reply(f"👑 Promoted {user_mention(target)} to admin!")
     except Exception as e:
         await message.reply(f"❌ Promote failed: {str(e)}")
@@ -450,6 +462,7 @@ async def demote_user(client, message: Message):
             target.id,
             privileges=ChatPrivileges()
         )
+        ADMINS_CACHE.pop((message.chat.id, target.id), None)
         await message.reply(f"👑 Demoted {user_mention(target)} from admin!")
     except Exception as e:
         await message.reply(f"❌ Demote failed: {str(e)}")
@@ -552,81 +565,96 @@ async def translate_text(_, message: Message):
     except Exception as e:
         await message.reply(f"❌ Translation failed: {str(e)}")
 
+@app.on_message(filters.command("setnote") & filters.group)
+async def set_note(client, message: Message):
+    if not await check_admin_and_reply(client, message):
+        return
+    if len(message.command) < 3:
+        await message.reply("⚠️ Usage: /setnote <name> <text>")
+        return
+    name = message.command[1].lower()
+    notes.setdefault(message.chat.id, {})[name] = " ".join(message.command[2:])
+    await message.reply(f"✅ Note `{name}` saved.")
+
 @app.on_message(filters.command("getnote") & filters.group)
 async def get_note(_, message: Message):
     if len(message.command) < 2:
         await message.reply("⚠️ Usage: /getnote <name>")
         return
-    name = message.command[1]
-    chat_id = message.chat.id
-    if chat_id in notes and name in notes[chat_id]:
-        await message.reply(notes[chat_id][name])
+    name = message.command[1].lower()
+    note = notes.get(message.chat.id, {}).get(name)
+    if note:
+        await message.reply(note)
     else:
-        await message.reply(f"⚠️ Note `{name}` not found.")
+        await message.reply("❌ Note not found.")
 
 @app.on_message(filters.command("id"))
-async def user_id(_, message: Message):
-    if message.chat.type == enums.ChatType.PRIVATE:
-        await message.reply(f"🆔 Your ID: `{message.from_user.id}`")
-    elif message.reply_to_message:
-        user = message.reply_to_message.from_user
-        await message.reply(f"👤 {user_mention(user)}'s ID: `{user.id}`", disable_web_page_preview=True)
-    else:
-        await message.reply(f"👤 Your ID: `{message.from_user.id}`\n💬 Chat ID: `{message.chat.id}`")
+async def get_id(_, message: Message):
+    text = f"💬 Chat ID: `{message.chat.id}`\n"
+    if message.from_user:
+        text += f"👤 Your ID: `{message.from_user.id}`\n"
+    if message.reply_to_message and message.reply_to_message.from_user:
+        text += f"↩️ Replied user ID: `{message.reply_to_message.from_user.id}`"
+    await message.reply(text)
 
-@app.on_message(filters.command("info") & filters.group)
+@app.on_message(filters.command("info"))
 async def user_info(client, message: Message):
     target = await resolve_user(client, message)
     if not target:
         target = message.from_user
-    try:
-        status = await client.get_chat_member(message.chat.id, target.id)
-        joined_date = status.joined_date.strftime('%Y-%m-%d') if status.joined_date else "N/A"
-        in_group = "Yes" if status.status != enums.ChatMemberStatus.BANNED else "No"
-        info_text = (
-            f"👤 **User Information**\n"
-            f"🆔 ID: `{target.id}`\n"
-            f"👤 Name: {target.first_name}\n"
-            f"📛 Username: @{target.username if target.username else 'N/A'}\n"
-            f"👥 In Group: {in_group}\n"
-            f"🛡 Status: {status.status.name}\n"
-            f"📅 Joined: {joined_date}"
-        )
-        await message.reply(info_text)
-    except Exception as e:
-        await message.reply(f"❌ Error: {str(e)}")
+    text = (
+        f"👤 **User Info**\n"
+        f"ID: `{target.id}`\n"
+        f"Name: {target.first_name} {target.last_name or ''}\n"
+        f"Username: @{target.username if target.username else 'none'}\n"
+        f"Bot: {'Yes' if target.is_bot else 'No'}"
+    )
+    await message.reply(text)
 
-# --- FUN COMMANDS ---
+# --- FUN ---
 
 @app.on_message(filters.command("slap") & filters.group)
 async def slap_user(_, message: Message):
-    if message.reply_to_message and message.reply_to_message.from_user:
-        target = message.reply_to_message.from_user
-        await message.reply(f"👋 {message.from_user.mention} slapped {target.mention} with a large trout! 🐟")
-    else:
-        await message.reply("⚠️ Reply to a user to slap.")
+    if not message.reply_to_message or not message.reply_to_message.from_user:
+        await message.reply("⚠️ Reply to someone to slap them.")
+        return
+    await message.reply(
+        f"👋 {user_mention(message.from_user)} slapped {user_mention(message.reply_to_message.from_user)}!",
+        disable_web_page_preview=True
+    )
 
 @app.on_message(filters.command("roll"))
 async def roll_dice(_, message: Message):
-    import random
-    await message.reply(f"🎲 You rolled a {random.randint(1, 6)}!")
+    await message.reply(f"🎲 You rolled a **{random.randint(1, 6)}**!")
 
 @app.on_message(filters.command("coin"))
 async def flip_coin(_, message: Message):
-    import random
-    side = "Heads" if random.randint(0, 1) == 0 else "Tails"
-    await message.reply(f"🪙 Coin flip: **{side}**")
+    await message.reply(f"🪙 {random.choice(['Heads', 'Tails'])}!")
 
-@app.on_message(filters.command("say") & filters.group)
-async def say_command(_, message: Message):
+@app.on_message(filters.command("say"))
+async def say_text(_, message: Message):
     if len(message.command) < 2:
         await message.reply("⚠️ Usage: /say <text>")
         return
-    text = " ".join(message.command[1:])
-    await message.reply(text)
+    await message.reply(" ".join(message.command[1:]))
 
-# --- RUN BOT ---
+# --- BLACKLIST WORD FILTER ---
+
+@app.on_message(filters.text & filters.group & ~filters.command(["start"]), group=1)
+async def blacklist_filter(client, message: Message):
+    if not message.from_user or not message.text:
+        return
+    lowered = message.text.lower()
+    if any(re.search(rf"\b{re.escape(w)}\b", lowered) for w in blacklist_words):
+        if await is_admin(client, message.chat.id, message.from_user.id):
+            return
+        try:
+            await message.delete()
+        except Exception:
+            pass
+
+# --- RUN ---
 
 if __name__ == "__main__":
-    print("✅ Advanced Group Manager is running!")
+    print("Bot started...")
     app.run()
