@@ -528,28 +528,29 @@ async def show_staff(client, message: Message):
 
 @app.on_message(filters.command("translate") & filters.group)
 async def translate_text(_, message: Message):
-    if len(message.command) < 2:
-        await message.reply("⚠️ Usage: /translate <text>")
+    # Usage: /translate <lang> <text>  OR reply to a message with /translate <lang>
+    lang = "en"
+    text = None
+
+    if message.reply_to_message:
+        text = message.reply_to_message.text or message.reply_to_message.caption
+        if len(message.command) > 1:
+            lang = message.command[1]
+    elif len(message.command) > 2:
+        lang = message.command[1]
+        text = " ".join(message.command[2:])
+
+    if not text:
+        await message.reply("⚠️ Usage: /translate <lang> <text>\nOr reply to a message: /translate <lang>")
         return
-    text = " ".join(message.command[1:])
-    translator = Translator()
+
     try:
-        translated = translator.translate(text, dest='en')
-        await message.reply(f"🌐 Translation: {translated.text}")
+        result = await asyncio.to_thread(
+            GoogleTranslator(source="auto", target=lang).translate, text
+        )
+        await message.reply(f"🌐 **Translation ({lang}):**\n{result}")
     except Exception as e:
         await message.reply(f"❌ Translation failed: {str(e)}")
-
-@app.on_message(filters.command("setnote") & filters.group)
-async def set_note(client, message: Message):
-    if len(message.command) < 3:
-        await message.reply("⚠️ Usage: /setnote <name> <text>")
-        return
-    name = message.command[1]
-    text = " ".join(message.command[2:])
-    chat_id = message.chat.id
-    notes.setdefault(chat_id, {})
-    notes[chat_id][name] = text
-    await message.reply(f"📝 Note `{name}` saved!")
 
 @app.on_message(filters.command("getnote") & filters.group)
 async def get_note(_, message: Message):
