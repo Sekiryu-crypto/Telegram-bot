@@ -29,10 +29,9 @@ from pyrogram.types import Message, ChatPermissions, ChatPrivileges
 from deep_translator import GoogleTranslator
 
 # --- CONFIG (set these as environment variables on your host, never in code) ---
-API_ID = int(os.environ["34546794"])
-API_HASH = os.environ["3fda4803e6a70ffbb2d80a9d0af53e60"]
-BOT_TOKEN = os.environ["7468327119:AAHBRuzoT8DyYKZHvotYk4ALgYOTssEnEbc"]
-
+API_ID = int(os.environ["API_ID"])
+API_HASH = os.environ["API_HASH"]
+BOT_TOKEN = os.environ["BOT_TOKEN"]
 # --- INIT ---
 app = Client(
     "group_bot",
